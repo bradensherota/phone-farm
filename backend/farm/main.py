@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import settings as settings_mod
-from .api import accounts, devices, jobs, misc
+from .api import accounts, captions as captions_api, devices, jobs, misc, people
 from .config import FRONTEND_DIST
 from .db import init_db
 from .state import manager, runner
@@ -40,6 +40,15 @@ async def lifespan(app: FastAPI):
     except Exception:
         log.exception("removing sample phones")
     manager.load()
+    try:  # captions that were still waiting to be written when the app last stopped
+        from . import captions as _captions
+        from .db import session_scope as _scope
+        from .models import Job as _Job
+        with _scope() as s:
+            s.query(_Job).filter(_Job.auto_caption == "pending").update({_Job.auto_note: ""})
+        _captions.kick()
+    except Exception:
+        log.exception("auto captions at start")
     # Thumbnail generation can take a while on a big roll; don't hold up the UI for it.
     sync_task = asyncio.create_task(asyncio.to_thread(manager.sync_all), name="initial-sync")
     runner.start()
@@ -65,6 +74,8 @@ api.include_router(devices.router)
 api.include_router(accounts.router)
 api.include_router(jobs.router)
 api.include_router(misc.router)
+api.include_router(captions_api.router)
+api.include_router(people.router)
 app.mount("/api", api)
 
 

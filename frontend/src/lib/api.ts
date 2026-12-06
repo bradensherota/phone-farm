@@ -66,6 +66,14 @@ export interface Device {
   today: { total: number; done: number; failed: number; scheduled: number; running: number };
 }
 
+export interface PersonRow { id: number; role: "" | "owner" | "tagged" | "untagged" | "ignore"; tag: string; clips: number; faces: number[]; suggestion: { tag: string; clips: number } | null; probably_you: boolean }
+export interface PeopleList { people: PersonRow[]; scan: { running: boolean; done: number; total: number; error: string; waiting: number }; accounts: { id: number; handle: string; device: string; tags_on: boolean }[] }
+export interface WaitingFace { face_id: number; person_id: number; job_id: number; media_id: number; handle: string; suggestion: string; known: string[] }
+export type CaptionKind = "reel" | "story";
+export type CaptionStyle = "own" | "playful";  // own = the way the account has always captioned; playful = one longer, light-hearted sentence about the clip
+export interface CaptionClip { media_id: number; filename: string; media_kind: "photo" | "video"; actual: string; date: string }
+export interface CaptionResult { caption: string; people: number; generic: boolean; why: string; tokens_in: number; tokens_out: number; cost: number; examples: number; tags: string[]; new_people: number }
+
 export type Stage = "open" | "pick" | "compose" | "post";
 export const STAGES: Stage[] = ["open", "pick", "compose", "post"];
 
@@ -79,6 +87,8 @@ export interface Job {
   caption: string;
   link: string;
   link_text: string;
+  auto_caption: "" | "pending" | "done" | "generic";  // written by the app (see Settings → Auto captions)
+  auto_note: string;
   run_date: string;
   run_at: string | null;
   sort_order: number;
@@ -221,6 +231,18 @@ export const api = {
   settings: () => req<Record<string, string>>("/settings"),
   putSettings: (body: Record<string, string>) => req<Record<string, string>>("/settings", { method: "PUT", body: JSON.stringify(body) }),
   applyDefaultLink: (platform: "instagram" | "tiktok") => req<{ link: string; accounts: number; pending_stories: number }>(`/settings/apply-link?platform=${platform}`, { method: "POST" }),
+  captionStatus: (account_id?: number, kind: CaptionKind = "reel", style: CaptionStyle = "own") => req<{ ready: boolean; model: string; key_file: string; guide: string; examples: number; account_style: CaptionStyle }>(`/captions/status${account_id ? `?account_id=${account_id}&kind=${kind}&style=${style}` : ""}`),
+  captionCandidates: (account_id: number, kind: CaptionKind, source: "new" | "past", count: number) => req<CaptionClip[]>(`/captions/candidates?account_id=${account_id}&kind=${kind}&source=${source}&count=${count}`),
+  captionSuggest: (body: { account_id: number; kind: CaptionKind; media_id: number; avoid: string[]; past: boolean; style: CaptionStyle }) => req<CaptionResult>("/captions/suggest", { method: "POST", body: JSON.stringify(body) }),
+  captionFeedback: (body: { account_id: number; kind: CaptionKind; media_id: number; suggested: string; verdict: "good" | "bad"; correction: string; style: CaptionStyle }) => req<{ saved: boolean }>("/captions/feedback", { method: "POST", body: JSON.stringify(body) }),
+  people: () => req<PeopleList>("/people"),
+  peopleScan: () => req<PeopleList>("/people/scan", { method: "POST" }),
+  personAnswer: (id: number, role: PersonRow["role"], tag = "") => req<PeopleList>(`/people/${id}`, { method: "PUT", body: JSON.stringify({ role, tag }) }),
+  peopleWaiting: (device_id: string, run_date: string) => req<WaitingFace[]>(`/people/waiting?device_id=${device_id}&run_date=${run_date}`),
+  faceAnswer: (face_id: number, role: PersonRow["role"], tag = "") => req<{ saved: boolean }>(`/people/face/${face_id}`, { method: "PUT", body: JSON.stringify({ role, tag }) }),
+  accountTags: (account_id: number, on: boolean) => req<PeopleList>("/people/tags/account", { method: "PUT", body: JSON.stringify({ account_id, on }) }),
+  captionStyle: (account_id: number, style: CaptionStyle) => req<{ account_style: CaptionStyle }>("/captions/style", { method: "PUT", body: JSON.stringify({ account_id, style }) }),
+  captionGuide: (account_id: number, kind: CaptionKind, text: string, style: CaptionStyle = "own") => req<{ guide: string }>("/captions/guide", { method: "PUT", body: JSON.stringify({ account_id, kind, text, style }) }),
   runner: () => req<{ enabled: boolean; busy_devices: string[]; current: Record<string, number>; version: string; license: { state: string; active: boolean; message: string; max_phones: number; trial_until: number | null } }>("/runner"),
   licenseCheckin: () => req<{ state: string; active: boolean; message: string; error?: string }>("/license/checkin", { method: "POST" }),
   updateCheck: () => req<{ installed_from_git: boolean; local: string; remote: string; behind: boolean; error: string }>("/update/check"),

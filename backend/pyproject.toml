@@ -10,6 +10,7 @@ dependencies = [
   "pydantic>=2.7",
   "pywebview>=5.1",
   "pillow>=10.3",
+  "anthropic>=2.16.0",
 ]
 
 [project.optional-dependencies]
@@ -17,6 +18,12 @@ dependencies = [
 ios = [
   "pymobiledevice3>=4.14",
   "facebook-wda>=1.4.6",
+]
+# The on-Mac face matcher behind the People page (who is in a clip, for @tags). Its only build
+# for macOS needs macOS 15 or newer, so it is optional: install.sh tries it and carries on without
+# it on an older Mac, where captions still work and only the tags are missing.
+faces = [
+  "opencv-python-headless>=5.1.0.95",
 ]
 
 [tool.uv]

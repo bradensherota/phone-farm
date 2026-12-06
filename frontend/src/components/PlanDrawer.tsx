@@ -239,14 +239,14 @@ export default function PlanDrawer({ account, device, date, jobs, onClose, onSav
                       </div>
                       {!a.link && (
                         <div className="field">
-                          <label>Caption</label>
+                          <label>Caption{d.job?.auto_caption === "pending" && !d.caption ? <span className="dim"> · being written… {d.job.auto_note}</span> : d.job?.auto_caption && d.caption === d.job.caption ? <span style={{ color: d.job.auto_caption === "generic" || d.job.auto_note ? "var(--amber)" : "var(--accent)" }}> · auto{d.job.auto_note ? ` · ${d.job.auto_note}` : ""}</span> : null}</label>
                           <textarea className="textarea" disabled={locked} value={d.caption} onChange={(e) => upd(a.action, idx, { caption: e.target.value })} placeholder="Caption, hashtags…" />
                         </div>
                       )}
                       {a.link && (
                         <>
                           <div className="field">
-                            <label>Link sticker text</label>
+                            <label>Link sticker text{d.job?.auto_caption === "pending" && !d.link_text ? <span className="dim"> · being written… {d.job.auto_note}</span> : d.job?.auto_caption && d.link_text === d.job.link_text ? <span style={{ color: d.job.auto_caption === "generic" ? "var(--amber)" : "var(--accent)" }}> · auto{d.job.auto_note ? ` · ${d.job.auto_note}` : ""}</span> : null}</label>
                             <input className="input" disabled={locked} value={d.link_text} onChange={(e) => upd(a.action, idx, { link_text: e.target.value })} placeholder="e.g. Free workout plan" />
                           </div>
                           <div className="field">

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useFaceCheck } from "../components/FacePrompt";
 import type { Account, Device, Job } from "../lib/api";
 import { actionMeta, addDays, api, fmtHHMM, scheduleApi, startOfWeek, thumbUrl, TIME_SLOTS, ymd } from "../lib/api";
 import type { DayStart } from "../lib/api";
@@ -28,7 +29,9 @@ export default function PlannerPage() {
   const nextOf = (a: Account) => { const i = flat.findIndex((x) => x.account.id === a.id); return i >= 0 && i + 1 < flat.length ? flat[i + 1] : null; };
   const toast = useToast();
   const ask = useConfirm();
+  const checkFaces = useFaceCheck();
   const runDay = async (device: Device, day: string, count: number, later: number) => {
+    if (!(await checkFaces([device.id], day))) return;  // anyone new in the day's app-captioned reels is named first
     const extra = later ? `\n${later} more reel${later === 1 ? "" : "s"} wait for the next press.` : "";
     if (!(await ask(`Start ${device.name}'s next round for ${day} now?\n${count} action(s) will run in order, real posts. The phone is woken first.${extra}`, "Run the day"))) return;
     try {
@@ -55,6 +58,45 @@ export default function PlannerPage() {
     return m;
   }, [jobs]);
 
+  // what one press of "Run day" would start on a phone that day (one round, locked ones left out)
+  const roundFor = (device: Device, day: string) => {
+    const open = device.accounts.filter((a) => a.status !== "banned")
+      .flatMap((a) => (byCell.get(`${a.id}:${day}`) || []).filter((j) => j.status !== "done" && j.status !== "running"));
+    return { pending: roundOf(open).filter((j) => !j.locked).length, open: open.length };
+  };
+  const phones = (devices || []).filter((d) => d.kind !== "sim");
+  const [busyAll, setBusyAll] = useState("");
+  const toConnect = phones.filter((d) => !d.connected && !d.connecting);
+  const connectAll = async () => {
+    setBusyAll("connect");
+    const failed: string[] = [];
+    for (const d of toConnect) {
+      try { await api.connectDevice(d.id); } catch (e: any) { failed.push(`${d.name}: ${e.message}`); }
+    }
+    setBusyAll("");
+    toast(failed.length ? failed.join("; ") : `Connecting ${toConnect.map((d) => d.name).join(", ")}`, failed.length ? "err" : "ok");
+  };
+  const runAll = async (day: string) => {
+    const due = phones.map((d) => ({ d, n: roundFor(d, day).pending })).filter((x) => x.n > 0);
+    if (!due.length) return;
+    if (!(await checkFaces(due.map((x) => x.d.id), day))) return;
+    const total = due.reduce((n, x) => n + x.n, 0);
+    if (!(await ask(`Start the next round for ${day} on ${due.length === 1 ? "1 phone" : `all ${due.length} phones`} now?\n${due.map((x) => `${x.d.name}: ${x.n}`).join("\n")}\n${total} action(s) in all, real posts. The phones are woken first.`, "Run all"))) return;
+    setBusyAll(day);
+    const bits: string[] = [];
+    let started = 0;
+    for (const { d } of due) {
+      try {
+        const r = await api.runDay(d.id, day);
+        started += r.started;
+        bits.push(`${d.name}: ${r.started} started${r.skipped?.length ? ` (${r.skipped[0]}${r.skipped.length > 1 ? `, +${r.skipped.length - 1} more` : ""})` : ""}`);
+      } catch (e: any) { bits.push(`${d.name}: ${e.message}`); }
+    }
+    setBusyAll("");
+    toast(bits.join(" · "), started ? "ok" : "err");
+    reload();
+  };
+
   const weekLabel = `${days[0].toLocaleDateString([], { month: "short", day: "numeric" })} – ${days[6].toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}`;
   const planned = (jobs || []).length;
   const done = (jobs || []).filter((j) => j.status === "done").length;
@@ -78,10 +120,28 @@ export default function PlannerPage() {
         <table>
           <thead>
             <tr>
-              <th>Account</th>
+              <th>
+                <div>Account</div>
+                {phones.length > 0 && (
+                  <button className="btn sm run-day" style={{ fontWeight: 500 }} disabled={!toConnect.length || busyAll === "connect"}
+                    title={toConnect.length ? `Start the runner on ${toConnect.map((d) => d.name).join(", ")} (plug them in and unlock them first)` : "Every phone is connected or connecting"}
+                    onClick={connectAll}>{busyAll === "connect" ? "Connecting…" : toConnect.length ? `Connect all (${toConnect.length})` : "All connected"}</button>
+                )}
+              </th>
               {days.map((d) => {
                 const k = ymd(d);
-                return <th key={k} className={k === today ? "today" : ""}>{d.toLocaleDateString([], { weekday: "short" })} <span className="dim">{d.getDate()}</span></th>;
+                const due = phones.map((p) => roundFor(p, k).pending).filter((n) => n > 0);
+                const total = due.reduce((a, b) => a + b, 0);
+                return (
+                  <th key={k} className={k === today ? "today" : ""}>
+                    <div>{d.toLocaleDateString([], { weekday: "short" })} <span className="dim">{d.getDate()}</span></div>
+                    {total > 0 && (
+                      <button className="btn sm run-day" style={{ fontWeight: 500 }} disabled={!!busyAll}
+                        title={`Run this day's next round on every phone that has something to post: ${due.length} phone${due.length === 1 ? "" : "s"}, ${total} action${total === 1 ? "" : "s"}. The same as pressing each phone's Run day.`}
+                        onClick={() => runAll(k)}>{busyAll === k ? "Starting…" : `▶ Run all (${total})`}</button>
+                    )}
+                  </th>
+                );
               })}
             </tr>
           </thead>

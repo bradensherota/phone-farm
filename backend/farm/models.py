@@ -11,6 +11,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -150,6 +151,7 @@ class MediaItem(Base):
     probed: Mapped[bool] = mapped_column(Boolean, default=False)  # capture date/duration read from the file itself
     added_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # when it entered the library: the gallery's sort key
     albums: Mapped[str] = mapped_column(String, default="")  # '|'-joined user album titles this item is in
+    faces_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # when the clip was last looked through for faces (the people list)
 
     device: Mapped[Device] = relationship(back_populates="media")
 
@@ -186,6 +188,12 @@ class Job(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # last time a dry run of this job reached the final button; the job stays planned (nothing went out)
     dry_run_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # auto captions: "" = the text is the owner's own (or there is none); "pending" = saved empty with
+    # the switch on, still to be written; "done" = written by the app; "generic" = the writer couldn't
+    # do this clip, so a stock line from the account's history stands in. `auto_note` says why, or
+    # that the clip has a face he hasn't been asked about.
+    auto_caption: Mapped[str] = mapped_column(String, default="")
+    auto_note: Mapped[str] = mapped_column(String, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
@@ -206,6 +214,62 @@ class JobLog(Base):
     message: Mapped[str] = mapped_column(Text)
 
     job: Mapped[Job] = relationship(back_populates="logs")
+
+
+class CaptionFeedback(Base):
+    """A verdict from the caption test page: what the app suggested for a clip on an account,
+    whether that was right, and the caption the owner would have used instead. Right ones and
+    corrections are the first examples the writer learns that account's style from."""
+
+    __tablename__ = "caption_feedback"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String)  # "reel" (reels, trial reels, posts) | "story" (the link sticker text)
+    style: Mapped[str] = mapped_column(String, default="own")  # which way of writing the verdict is about: "own" | "playful"
+    media_id: Mapped[int | None] = mapped_column(ForeignKey("media.id", ondelete="SET NULL"), nullable=True)
+    suggested: Mapped[str] = mapped_column(Text, default="")
+    verdict: Mapped[str] = mapped_column(String)  # "good" | "bad"
+    correction: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Person(Base):
+    """Someone who appears in the clips, as grouped by the face matcher on this Mac. The owner
+    says who each one is: himself, a person with an @tag, a person he doesn't tag, or not a
+    person worth tracking. Until he has, the person is "new"."""
+
+    __tablename__ = "people"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    role: Mapped[str] = mapped_column(String, default="")  # "" (new) | "owner" | "tagged" | "untagged" | "ignore"
+    # handle without the @: his answer when role is "tagged"; on a new person, the handle his own
+    # past captions point to (offered to him, not used until he confirms)
+    tag: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    faces: Mapped[list["Face"]] = relationship(back_populates="person", cascade="all, delete-orphan")
+
+
+class Face(Base):
+    """One person as seen in one clip: the averaged face signature from its thumbnail and
+    frames, and a small crop to show. Never leaves this Mac."""
+
+    __tablename__ = "faces"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    person_id: Mapped[int] = mapped_column(ForeignKey("people.id", ondelete="CASCADE"), index=True)
+    media_id: Mapped[int] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), index=True)
+    embedding: Mapped[bytes] = mapped_column(LargeBinary)  # 128 float32, unit length
+    crop_path: Mapped[str] = mapped_column(String, default="")
+    seen: Mapped[int] = mapped_column(Integer, default=1)   # in how many of the clip's pictures
+    size: Mapped[int] = mapped_column(Integer, default=0)   # widest face, in pixels
+    # True when the owner himself said who this is in this clip (a caption of his naming one handle, or
+    # an answer about this very clip): only such faces define what a person looks like to the matcher
+    sure: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    person: Mapped[Person] = relationship(back_populates="faces")
 
 
 class DaySchedule(Base):
@@ -246,6 +310,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "apple_team_id": "",
     "your_name": "",  # shown to Braden next to this Mac in his list of installs
     "license_state": "",  # last answer from the license service (json)
+    "auto_captions": "false",  # true = a post saved with no caption (a story: no link text) gets one written in its account's style
     "require_blocks": "true",  # a kind of post on an account only runs inside `block_days` consecutive planned days of that kind
     "block_days": "4",  # 10-character Apple team ID used to sign the phone runner; blank = detect from Xcode's signed-in Apple ID  # true = stop the phone's runner (the "Automation Running" overlay) when its day's queue is done
 }

@@ -350,6 +350,14 @@ class Runner:
             drv.wake()  # wake and unlock before anything touches the screen
         if not self._ensure_copy_present(device_id, job_id):
             return
+        try:  # a caption still waiting to be written is written now, before the post goes out
+            from . import captions as _captions
+            late = _captions.write_now(job_id)
+            if late:
+                with session_scope() as s:
+                    s.add(JobLog(job_id=job_id, level="warn", message=late))
+        except Exception:
+            log.exception("auto caption for job %s", job_id)
         auto_album = settings_mod.as_bool(settings_mod.get("queue_auto", "false"))
         if auto_album and (from_start or stage_only == "open" or stage_from == "open"):
             self._ensure_queued(device_id, job_id)

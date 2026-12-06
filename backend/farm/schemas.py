@@ -157,6 +157,8 @@ class JobOut(ORM):
     started_at: datetime | None
     finished_at: datetime | None
     dry_run_at: datetime | None = None  # a dry run passed then; the job is still planned
+    auto_caption: str = ""  # "" | pending | done | generic (see models.Job)
+    auto_note: str = ""
     next_run: datetime | None = None
     handle: str = ""
     platform: str = ""

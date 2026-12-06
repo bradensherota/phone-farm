@@ -354,19 +354,88 @@ def ig_current_handle(p: Phone) -> str:
     return (e.label or "").strip()
 
 
+_IG_ROW = re.compile(r"^\s*instagram profile\s*,\s*([^,]+?)\s*(?:,\s*(.*?))?\s*$", re.I)
+_IG_OTHER_APP = re.compile(r"^\s*(threads|facebook|messenger|meta)\b", re.I)
+_IG_SHEET = "bottom_sheet_background"  # the dimmed area above the switcher; tapping it closes the sheet
+
+
+def ig_switcher_rows(ns: list[dict]) -> tuple[list[dict], bool]:
+    """The Instagram accounts listed in the account switcher, from one read of the screen, and
+    whether the switcher is open at all.
+
+    Instagram rewords these rows now and then (once "INSTAGRAM profile, name", now "Instagram
+    profile, name, 3 chats and 182 more"), so capitals and whatever follows the handle are
+    ignored. The handle itself has to match in full: "onlybrad" never picks "onlybradclips".
+    If the rows stop saying "Instagram profile" altogether, any button in the sheet that names
+    the handle between commas still counts, as long as it isn't a Threads or Facebook row."""
+    sheet = next((i for i, n in enumerate(ns) if n["name"] == _IG_SHEET), -1)
+    rows = []
+    for n in ns:
+        m = _IG_ROW.match(n["label"]) if n["type"] == "Button" else None
+        if m:
+            rows.append({**n, "handles": {m.group(1).lower()}, "shown": m.group(1), "note": m.group(2) or ""})
+    if not rows and sheet >= 0:
+        for n in ns[sheet + 1:]:
+            if n["type"] != "Button" or "," not in n["label"] or _IG_OTHER_APP.match(n["label"]):
+                continue
+            parts = [x.strip() for x in n["label"].split(",")]
+            rows.append({**n, "handles": {x.lower() for x in parts}, "shown": n["label"], "note": n["label"]})
+    opened = sheet >= 0 or bool(rows) or any(n["name"].startswith("profile-switcher-list-cell") for n in ns)
+    return rows, opened
+
+
+def ig_close_switcher(p: Phone) -> None:
+    try:
+        p.tap_if(name=_IG_SHEET, what="Close the account switcher", timeout=1)
+    except (FlowAborted, FlowGiveUp):
+        raise
+    except Exception:
+        pass
+
+
 def ig_ensure_account(p: Phone, handle: str) -> None:
+    want = handle.strip().lstrip("@").lower()
     current = ig_current_handle(p)
-    if current.lower() == handle.lower():
+    if current.lower() == want:
         p.log("info", f"Already on @{handle}")
         return
     p.log("info", f"On @{current}; switching to @{handle}")
     p.tap(name="user-switch-title-button", what="account switcher")
-    pred = f"label BEGINSWITH 'INSTAGRAM profile, {handle}'"
-    if not p.exists(predicate=pred, timeout=5):
-        raise FlowError(f"@{handle} is not one of the accounts on this phone")
-    p.tap(predicate=pred, what=f"@{handle} row", pause=3)
+    row, rows, opened, was_y, scrolled, again = None, [], False, None, False, False
+    deadline = time.time() + 10
+    while True:
+        rows, opened = ig_switcher_rows(p.nodes())
+        if not opened and not again:  # the first tap after Instagram comes to the front is sometimes swallowed
+            again, deadline = True, time.time() + 10
+            p.tap_if(name="user-switch-title-button", what="account switcher again (it didn't open)", timeout=2)
+            continue
+        row = next((r for r in rows if want in r["handles"]), None)
+        if row and "deactivated" not in row["note"].lower():
+            if row["cy"] > p.window_height() - 20 and not scrolled:  # a long list: bring the row onto the screen
+                scrolled, was_y = True, None
+                p.flick("up", 0.5)
+                continue
+            if (was_y is not None and abs(row["cy"] - was_y) < 2) or time.time() > deadline:  # same place on two reads: the sheet has stopped moving
+                break
+            was_y = row["cy"]
+        elif row or (rows and time.time() > deadline - 6) or time.time() > deadline:
+            break
+        time.sleep(0.4)
+    if row is None:
+        listed = ", ".join("@" + r["shown"] for r in rows if len(r["handles"]) == 1)
+        ig_close_switcher(p)
+        if not opened:
+            raise FlowError("Instagram's account switcher didn't open")
+        if not rows:
+            raise FlowError("Instagram's account switcher opened, but no accounts could be read from it (Instagram may have changed it)")
+        raise FlowError(f"@{handle} isn't in Instagram's account switcher on this phone" + (f". It lists: {listed}" if listed else ""))
+    if "deactivated" in row["note"].lower():
+        ig_close_switcher(p)
+        raise FlowGiveUp(f"@{handle} is marked Deactivated in Instagram's account switcher; sort the account out on the phone")
+    p.log("info", f"Tap @{handle} row")
+    p.tap_at(row["cx"], row["cy"], pause=3)
     now = ig_current_handle(p)
-    if now.lower() != handle.lower():
+    if now.lower() != want:
         raise FlowError(f"Account switch failed: on @{now}, wanted @{handle}")
 
 

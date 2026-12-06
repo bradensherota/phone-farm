@@ -1,4 +1,6 @@
 import { useNavigate } from "react-router-dom";
+import { useFaceCheck } from "../components/FacePrompt";
+import { ymd as ymdOf } from "../lib/api";
 import { api } from "../lib/api";
 import { PhoneScreen, Pill, PlatformIcon, StatusDot, usePoll, useToast } from "../components/common";
 
@@ -17,7 +19,9 @@ export default function DevicesPage() {
     reloadSettings();
   };
 
+  const checkFaces = useFaceCheck();
   const startToday = async () => {
+    if (!(await checkFaces((devices || []).map((d) => d.id), ymdOf(new Date())))) return;
     try {
       const r = await api.startToday();
       const started = r.filter((x) => x.started > 0);

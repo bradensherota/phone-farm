@@ -14,6 +14,8 @@ from ..scheduler import next_run_for
 from ..schemas import JobIn, JobLogOut, JobOut, MediaOut
 from ..state import runner
 
+from .. import captions as captions_mod
+
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 _LOAD = (selectinload(Job.account).selectinload(Account.device), selectinload(Job.media))
@@ -130,6 +132,7 @@ def upsert_jobs(body: list[JobIn], s: Session = Depends(get_session)):
             if dup is not None:
                 raise HTTPException(409, f"@{account.handle} already has a story on {item.run_date.strftime('%a %-d %b')}; one story a day. Change that one instead.")
 
+        before = (job.caption, job.link_text) if item.id is not None else None
         if not origin_posted:
             if job.media_id != (media.id if media else None):
                 job.dry_run_at = None  # another clip: the dry run that passed wasn't of this one
@@ -146,6 +149,7 @@ def upsert_jobs(body: list[JobIn], s: Session = Depends(get_session)):
                 job.status = JobStatus.scheduled
                 job.attempts = 0
                 job.last_error = ""
+            captions_mod.after_save(job, before)
         saved.append(job)
         # values the mirrored copies take (the edit, even when the origin itself already posted)
         m_media_id = media.id if media else None
@@ -213,9 +217,11 @@ def upsert_jobs(body: list[JobIn], s: Session = Depends(get_session)):
                         found = find_twin_media(s, other.device_id, media) if media is not None else None
                         twin.media_id = found.id if found is not None else None
                     twin.group_scope = job.group_scope
+                    twin_before = (twin.caption, twin.link_text) if twin.id is not None else None
                     twin.caption = m_caption
                     twin.link = other.story_link or m_link
                     twin.link_text = m_link_text
+                    captions_mod.after_save(twin, twin_before)
                     twin.run_date = item.run_date
                     twin.run_at = None
                     twin.sort_order = other.sort_order * 10 + ACTIONS[o_action]["rank"]
@@ -231,6 +237,8 @@ def upsert_jobs(body: list[JobIn], s: Session = Depends(get_session)):
                     s.delete(twin)
                 job.group_key = ""
     s.commit()
+    if any(j.auto_caption == "pending" for j in saved):
+        captions_mod.kick()
     ids = [j.id for j in saved]
     rows = s.query(Job).options(*_LOAD).filter(Job.id.in_(ids)).all()
     by_id = {j.id: j for j in rows}

@@ -58,6 +58,11 @@ _ADDED_COLUMNS = [
     ("accounts", "reels_per_day", "INTEGER NOT NULL DEFAULT 1"),
     ("accounts", "trials_per_day", "INTEGER NOT NULL DEFAULT 1"),
     ("jobs", "dry_run_at", "DATETIME"),
+    ("caption_feedback", "style", "VARCHAR NOT NULL DEFAULT 'own'"),
+    ("media", "faces_at", "DATETIME"),
+    ("faces", "sure", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("jobs", "auto_caption", "VARCHAR NOT NULL DEFAULT ''"),
+    ("jobs", "auto_note", "VARCHAR NOT NULL DEFAULT ''"),
 ]
 
 

@@ -2,11 +2,14 @@ import { NavLink, Route, Routes } from "react-router-dom";
 import { api } from "./lib/api";
 import { useState } from "react";
 import { ConfirmProvider, StatusDot, ToastProvider, usePoll } from "./components/common";
+import { FaceCheckProvider } from "./components/FacePrompt";
 import DevicesPage from "./pages/DevicesPage";
 import DevicePage from "./pages/DevicePage";
 import PlannerPage from "./pages/PlannerPage";
 import ActivityPage from "./pages/ActivityPage";
 import SettingsPage from "./pages/SettingsPage";
+import CaptionsPage from "./pages/CaptionsPage";
+import PeoplePage from "./pages/PeoplePage";
 
 function Rail() {
   const { data: devices } = usePoll(api.devices, 5000);
@@ -26,6 +29,8 @@ function Rail() {
         <div className="rail-section">Plan</div>
         <NavLink to="/planner">Week planner</NavLink>
         <NavLink to="/activity">Activity</NavLink>
+        <NavLink to="/captions">Caption test</NavLink>
+        <NavLink to="/people">People</NavLink>
         <div className="rail-section">System</div>
         <NavLink to="/settings">Settings</NavLink>
       </nav>
@@ -74,6 +79,7 @@ export default function App() {
   return (
     <ToastProvider>
       <ConfirmProvider>
+      <FaceCheckProvider>
       <PausedOverlay />
       <div className="shell">
         <Rail />
@@ -83,10 +89,13 @@ export default function App() {
             <Route path="/devices/:id" element={<DevicePage />} />
             <Route path="/planner" element={<PlannerPage />} />
             <Route path="/activity" element={<ActivityPage />} />
+            <Route path="/captions" element={<CaptionsPage />} />
+            <Route path="/people" element={<PeoplePage />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Routes>
         </main>
       </div>
+      </FaceCheckProvider>
       </ConfirmProvider>
     </ToastProvider>
   );

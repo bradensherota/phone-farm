@@ -22,7 +22,9 @@ command -v uv >/dev/null 2>&1 || curl -LsSf https://astral.sh/uv/install.sh | sh
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 # 3. Server and UI
-(cd backend && uv sync --extra ios)
+# the face matcher (People page) installs only on macOS 15 or newer; everything else works without it
+(cd backend && { uv sync --extra ios --extra faces --no-build-package opencv-python-headless 2>/dev/null \
+  || { echo "Face matcher not available on this macOS (needs 15 or newer): installing without it."; uv sync --extra ios; }; })
 if command -v npm >/dev/null 2>&1; then (cd frontend && npm install --silent && npm run build --silent); fi
 [ -d frontend/dist ] || { echo "UI build missing (frontend/dist). Install node and run again."; exit 1; }
 
